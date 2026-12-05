@@ -77,6 +77,7 @@ class InputPin : public Input {
   State state_ = State::kIdle;
   int timer_cnt_ = 0;
   mgos::Timer timer_;
+  mgos::Timer recheck_timer_;
 
   InputPin(const InputPin &other) = delete;
 };
