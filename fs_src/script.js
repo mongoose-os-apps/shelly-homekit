@@ -1454,6 +1454,38 @@ el("auth_pass").onkeyup = function(e) {
   return false;
 };
 
+// Browsers cannot do SHA-256 digest auth, so with a password set the log
+// has to be fetched by us, like the firmware upload.
+el("debug_link").onclick = function() {
+  if (!getVar(authInfoKey)) return true;
+  let w = window.open("", "_blank");
+  streamLog(w, w.document.body.appendChild(w.document.createElement("pre")));
+  return false;
+};
+
+async function streamLog(w, pre, ar) {
+  const uri = "/debug/log?follow=1";
+  let hd = new Headers();
+  if (ar) hd.append("Authorization", ar.httpAuth);
+  let resp = await fetch(`http://${host}${uri}`, {headers: hd});
+  if (resp.status == 401 && !ar) {
+    let authHdr = resp.headers.get("www-authenticate");
+    if (authHdr !== null) {
+      ar = getAuthResp(authHeaderToReq("GET", uri, authHdr, "00000001"));
+      if (ar) return streamLog(w, pre, ar);
+    }
+  }
+  if (!resp.ok) {
+    pre.textContent = `${resp.status} ${resp.statusText}`;
+    return;
+  }
+  let reader = resp.body.getReader(), dec = new TextDecoder();
+  for (let r; !(r = await reader.read()).done;) {
+    if (w.closed) return reader.cancel();
+    pre.textContent += dec.decode(r.value, {stream: true});
+  }
+}
+
 el("sec_log_out_btn").onclick = function() {
   setVar(authInfoKey, undefined);
   reloadPage();
