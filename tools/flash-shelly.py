@@ -591,7 +591,9 @@ class Device(Detection):
             self.flash_fw_version = i[1].get('version', '0.0.0')
             self.download_url = i[1].get('urls', {}).get(self.info.get('model'))
             break
-        if self.download_url is None:
+        # update.json blocks some models with placeholders like 'file://invalid'.
+        if not str(self.download_url).startswith('http'):
+          self.download_url = None
           self.not_supported = True
           self.flash_fw_version = '0.0.0'
 
