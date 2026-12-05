@@ -36,7 +36,10 @@ InputPin::InputPin(int id, int pin, int on_value, enum mgos_gpio_pull_type pull,
 }
 
 InputPin::InputPin(int id, const Config &cfg)
-    : Input(id), cfg_(cfg), timer_(std::bind(&InputPin::HandleTimer, this)) {
+    : Input(id),
+      cfg_(cfg),
+      timer_(std::bind(&InputPin::HandleTimer, this)),
+      recheck_timer_(std::bind(&InputPin::HandleGPIOInt, this)) {
 }
 
 void InputPin::Init() {
@@ -138,11 +141,16 @@ void InputPin::HandleGPIOInt() {
       break;
   }
   last_change_ts_ = now;
+  // The debounced GPIO handler clears interrupts that arrive while it runs,
+  // so a quick second edge can be lost. Re-check once the pin has settled.
+  recheck_timer_.Reset(100, 0);
 }
 
 void InputPin::HandleTimer() {
   timer_cnt_++;
-  bool cur_state = GetState();
+  // Do not re-read the pin here: that would update last_state_ and silently
+  // swallow an edge that HandleGPIOInt has not processed yet.
+  bool cur_state = last_state_;
   LOG(LL_DEBUG, ("Input %d: timer, st %d", id(), (int) state_));
   switch (state_) {
     case State::kIdle:
