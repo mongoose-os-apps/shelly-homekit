@@ -1796,6 +1796,8 @@ function checkUpdate() {
         console.log("Version:", latestVersion, "URL:", updateURL);
         if (!latestVersion || !updateURL) {
           console.log("Update section not found:", model, curVersion, cfg);
+          setVar("update_available", undefined);
+          el("notify_update").style.display = "none";
           e.innerHTML = errMsg;
           se.className = "";
           return;
