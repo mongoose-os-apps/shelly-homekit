@@ -1260,7 +1260,7 @@ class Main:
     current_uptime = device.get_uptime(False)
     if not reboot_only:
       n = 1
-      while current_uptime >= before_reboot_uptime and n < 90 or current_version is None:
+      while (current_uptime >= before_reboot_uptime or current_version is None) and n < 90:  # give up after 90 tries even if the device never comes back.
         logger.trace(f"loop number: {n}")
         logger.debug(f"current_uptime: {current_uptime}")
         logger.debug(f"before_reboot_uptime: {before_reboot_uptime}")
