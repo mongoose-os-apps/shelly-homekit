@@ -1200,8 +1200,11 @@ class Main:
         self.device_scan()
     except Exception:
       self._show_exception_message()
+      return 1  # crashed, exit non-zero.
     except KeyboardInterrupt:
       self.stop_scan()  # catch user break CTRL-C
+    else:
+      return 1 if self.failed_flashed_devices > 0 else 0  # exit non-zero if any flash failed.
 
   @staticmethod
   def _show_exception_message():
