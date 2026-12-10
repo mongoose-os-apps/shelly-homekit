@@ -216,6 +216,13 @@ class ServiceListener:  # handle device(s) found by DNS scanner.
       self.queue.put(StockDevice(host, username, password, wifi_ip, fw_type, auth))
 
   def add_service(self, zc, service_type, device):
+    try:  # one bad device must not stop the scanner thread from reporting the rest.
+      self._add_service(zc, service_type, device)
+    except Exception:
+      main.record_failure(device, 'unexpected error while detecting device')
+      main._show_exception_message()
+
+  def _add_service(self, zc, service_type, device):
     host = device.replace(f'{service_type}', 'local')
     info = zc.get_service_info(service_type, device)
     auth = False
@@ -794,6 +801,7 @@ class Main:
     self.upgradeable_devices = 0
     self.flashed_devices = 0
     self.failed_flashed_devices = 0
+    self.failed_devices = []  # hosts that crashed, were unreachable or could not be read.
     self.flash_question = None
     self.hosts = None
     self.username = None
@@ -1204,7 +1212,11 @@ class Main:
     except KeyboardInterrupt:
       self.stop_scan()  # catch user break CTRL-C
     else:
-      return 1 if self.failed_flashed_devices > 0 else 0  # exit non-zero if any flash failed.
+      return 1 if self.failed_flashed_devices > 0 or self.failed_devices else 0  # exit non-zero if any flash or device failed.
+
+  def record_failure(self, host, reason):  # remember a per-device failure, so the run ends non-zero.
+    self.failed_devices.append(host)
+    logger.error(f"{RED}Failed: {host}: {reason}{NC}")
 
   @staticmethod
   def _show_exception_message():
@@ -1675,17 +1687,24 @@ class Main:
     for host in self.hosts:
       logger.debug(f"")
       logger.debug(f"{PURPLE}[Manual Hosts] action {host}{NC}")
-      (username, password) = self.get_security_data(host)
-      device = Detection(host, username, password)
-      if device and device.fw_type is not None:
-        if device.fw_type == 'homekit':
-          device = HomeKitDevice(device.host, device.username, device.password, device.wifi_ip, device.fw_type, device.auth, False)
-        elif device.fw_type == 'stock':
-          device = StockDevice(device.host, device.username, device.password, device.wifi_ip, device.fw_type, device.auth, False)
-      else:
-        device = None
-      if device and device.get_info():
-        self.probe_device(device)
+      try:  # one bad device must not stop the rest.
+        (username, password) = self.get_security_data(host)
+        device = Detection(host, username, password)
+        if device and device.fw_type is not None:
+          if device.fw_type == 'homekit':
+            device = HomeKitDevice(device.host, device.username, device.password, device.wifi_ip, device.fw_type, device.auth, False)
+          elif device.fw_type == 'stock':
+            device = StockDevice(device.host, device.username, device.password, device.wifi_ip, device.fw_type, device.auth, False)
+        else:
+          self.record_failure(host, 'unreachable or not a Shelly device')
+          continue
+        if device.get_info():
+          self.probe_device(device)
+        else:
+          self.record_failure(host, 'could not read device information')
+      except Exception:
+        self.record_failure(host, 'unexpected error')
+        self._show_exception_message()
 
   def device_scan(self):  # handle devices found from DNS scanner.
     logger.debug(f"{PURPLE}[Device Scan] automatic scan{NC}")
@@ -1700,10 +1719,14 @@ class Main:
         break
       logger.debug(f"")
       logger.debug(f"{PURPLE}[Device Scan] action queue entry{NC}")
-      if device and device.get_info():
-        fw_model = device.info.get('model') if device.is_homekit() else device.shelly_model(device.info.get('device').get('type'))[0]
-        if self.is_fw_type(device.fw_type) and self.is_model_type(fw_model) and self.is_device_name(device.info.get('device_name')):
-          self.probe_device(device)
+      try:  # one bad device must not stop the rest.
+        if device and device.get_info():
+          fw_model = device.info.get('model') if device.is_homekit() else device.shelly_model(device.info.get('device').get('type'))[0]
+          if self.is_fw_type(device.fw_type) and self.is_model_type(fw_model) and self.is_device_name(device.info.get('device_name')):
+            self.probe_device(device)
+      except Exception:
+        self.record_failure(getattr(device, 'host', device), 'unexpected error')
+        self._show_exception_message()
 
   def stop_scan(self):  # stop DNS scanner.
     if self.listener is not None:
@@ -1723,6 +1746,8 @@ class Main:
         logger.info(f"{GREEN}Devices found: {self.total_devices} Upgradeable: {self.upgradeable_devices} Flashed: {self.flashed_devices}{NC}")
     elif self.total_devices > 0:
       logger.info(f"{GREEN}Devices found: {self.total_devices} Upgradeable: {self.upgradeable_devices}{NC}")
+    if self.failed_devices:
+      logger.info(f"{RED}Device errors: {len(self.failed_devices)} ({', '.join(str(h) for h in self.failed_devices)}){NC}")
     if self.log_filename:
       logger.info(f"Log file created: {self.log_filename}")
     self.stop_webserver()
