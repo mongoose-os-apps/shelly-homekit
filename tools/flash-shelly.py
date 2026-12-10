@@ -296,8 +296,6 @@ class Detection:
 
   def is_host_reachable(self, host, error_message=True):  # check if host is reachable
     self.host = main.host_check(host)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(1)
     host_is_reachable = False
     n = 1
     while n <= (main.timeout/4):  # do loop to keep retrying for timeout
@@ -309,6 +307,8 @@ class Detection:
       except ipaddress.AddressValueError:
         # if not IP use hostname supplied.
         test_host = self.host
+      sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)  # new socket per attempt; a closed one cannot be reused.
+      sock.settimeout(3)
       try:  # do actual online check.
         sock.connect((test_host, 80))
         self.wifi_ip = socket.gethostbyname(test_host)  # resolve IP from manual hostname
