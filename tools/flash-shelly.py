@@ -1299,6 +1299,7 @@ class Main:
 
   def flash_firmware(self, device):  # handle flash procedure.
     logger.debug(f"{PURPLE}[Write Flash]{NC}")
+    before_fw_version = device.info.get('fw_version')  # read before uptime checks replace device.info with raw data.
     uptime = self.just_booted_check(device)  # check to see if device has just booted.
     response = device.write_firmware()  # do actual flash firmware.
     logger.trace(response)
@@ -1322,6 +1323,9 @@ class Main:
       else:
         if reboot_check == '0.0.0':
           logger.info(f"{RED}Flash may have failed, please manually check version{NC}")
+        elif self.revert_to_stock is not True and before_fw_version not in (None, '0.0.0') and reboot_check == self.parse_version(before_fw_version):
+          self.failed_flashed_devices += 1
+          logger.info(f"{RED}Failed to flash {device.friendly_host}: device rolled back to {before_fw_version} (possible partition layout change, see shelly-homekit 2.15.0 release notes){NC}")
         else:
           self.failed_flashed_devices += 1
           logger.info(f"{RED}Failed to flash {device.friendly_host} to {device.flash_fw_type_str} {device.flash_fw_version}{NC}")
